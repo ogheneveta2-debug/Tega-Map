@@ -1,0 +1,6 @@
+{
+  "name": "Tega's Map",
+  "description": "Intelligent mapping, turn-by-turn navigation, weather intelligence, nearby discovery, and personal location tools powered by OpenStreetMap, OSRM, Nominatim, Overpass, and Open-Meteo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

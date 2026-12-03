@@ -1,0 +1,859 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isServerTimestampPastOrNow(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUserProfile(data) {
+      return isValidId(data.uid) &&
+             data.tegaId is string && data.tegaId.size() >= 6 && data.tegaId.size() <= 24 &&
+             data.tegaId.matches('^[A-Z0-9\\-]+$') &&
+             isBoundedString(data.username, 2, 40) &&
+             isBoundedString(data.displayName, 1, 60) &&
+             isBoundedString(data.displayNameLower, 1, 60) &&
+             isOptionalString(data, 'photoUrl', 80000) &&
+             isOptionalString(data, 'statusMessage', 160) &&
+             data.presenceState in ['ONLINE', 'OFFLINE', 'BUSY_CALL', 'SHARING_LOCATION'] &&
+             data.shareLocationPrivacy in ['FRIENDS_SELECTED', 'ALL_FRIENDS', 'NONE'] &&
+             data.showOnlineStatus is bool &&
+             data.discoverable is bool &&
+             isServerTimestampPastOrNow(data.lastActive) &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return isValidId(data.uid) &&
+             isBoundedString(data.email, 3, 254) &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidUserDirectoryEntry(data) {
+      return isValidId(data.uid) &&
+             isBoundedString(data.tegaId, 6, 24) &&
+             isBoundedString(data.displayName, 1, 60) &&
+             isOptionalString(data, 'photoUrl', 80000) &&
+             data.lookupType in ['TEGA_ID', 'USERNAME'] &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidFriendRequest(data) {
+      return isValidId(data.senderUid) &&
+             isValidId(data.receiverUid) &&
+             data.senderUid != data.receiverUid &&
+             data.participantUids is list &&
+             data.participantUids.size() == 2 &&
+             data.senderUid in data.participantUids &&
+             data.receiverUid in data.participantUids &&
+             isBoundedString(data.senderName, 1, 60) &&
+             isBoundedString(data.senderTegaId, 6, 24) &&
+             isOptionalString(data, 'senderPhotoUrl', 80000) &&
+             isBoundedString(data.receiverName, 1, 60) &&
+             isBoundedString(data.receiverTegaId, 6, 24) &&
+             data.status in ['PENDING', 'ACCEPTED', 'DECLINED', 'CANCELLED'] &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidFriendship(data) {
+      return data.memberUids is list &&
+             data.memberUids.size() == 2 &&
+             isValidId(data.userAUid) &&
+             isValidId(data.userBUid) &&
+             data.userAUid != data.userBUid &&
+             data.userAUid in data.memberUids &&
+             data.userBUid in data.memberUids &&
+             isBoundedString(data.userAName, 1, 60) &&
+             isBoundedString(data.userBName, 1, 60) &&
+             isBoundedString(data.userATegaId, 6, 24) &&
+             isBoundedString(data.userBTegaId, 6, 24) &&
+             isOptionalString(data, 'userAPhoto', 80000) &&
+             isOptionalString(data, 'userBPhoto', 80000) &&
+             data.status in ['ACTIVE', 'BLOCKED'] &&
+             (!('blockedByUid' in data) || (isValidId(data.blockedByUid) && data.blockedByUid in data.memberUids)) &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidLocationShare(data) {
+      return isValidId(data.ownerUid) &&
+             isBoundedString(data.ownerName, 1, 60) &&
+             isOptionalString(data, 'ownerPhotoUrl', 80000) &&
+             isOptionalString(data, 'sharedGroupId', 128) &&
+             isOptionalString(data, 'sharedGroupName', 60) &&
+             data.permittedViewerUids is list &&
+             data.permittedViewerUids.size() <= 100 &&
+             (data.permittedViewerUids.size() == 0 || data.permittedViewerUids[0] is string) &&
+             data.activeSharing is bool &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000 &&
+             data.speedMps is number && data.speedMps >= 0 && data.speedMps <= 500 &&
+             data.bearingDegrees is number && data.bearingDegrees >= 0 && data.bearingDegrees <= 360 &&
+             isBoundedString(data.durationLabel, 1, 40) &&
+             data.expiresAt is timestamp &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidConversation(data) {
+      let isGroup = ('groupChat' in data) && data.groupChat == true;
+      let validDirect = !isGroup &&
+                        isValidId(data.userAUid) &&
+                        isValidId(data.userBUid) &&
+                        data.userAUid != data.userBUid &&
+                        data.userAUid in data.memberUids &&
+                        data.userBUid in data.memberUids &&
+                        isBoundedString(data.userAName, 1, 60) &&
+                        isBoundedString(data.userBName, 1, 60) &&
+                        isOptionalString(data, 'userAPhoto', 80000) &&
+                        isOptionalString(data, 'userBPhoto', 80000);
+      let validGroup = isGroup &&
+                       isBoundedString(data.groupName, 1, 60) &&
+                       isValidId(data.adminUid) &&
+                       data.adminUid in data.memberUids &&
+                       (!('memberNames' in data) || data.memberNames is map) &&
+                       (!('unreadCounts' in data) || data.unreadCounts is map);
+      return data.memberUids is list &&
+             data.memberUids.size() >= 2 &&
+             data.memberUids.size() <= 20 &&
+             (validDirect || validGroup) &&
+             isBoundedString(data.lastMessageText, 0, 500) &&
+             data.lastMessageType in ['TEXT', 'IMAGE', 'LOCATION', 'AUDIO', 'CALL'] &&
+             (!('lastSenderUid' in data) || isValidId(data.lastSenderUid)) &&
+             data.typingUids is list && data.typingUids.size() <= 20 &&
+             (data.typingUids.size() == 0 || data.typingUids[0] is string) &&
+             data.unreadUserA is int && data.unreadUserA >= 0 && data.unreadUserA <= 100000 &&
+             data.unreadUserB is int && data.unreadUserB >= 0 && data.unreadUserB <= 100000 &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return isValidId(data.senderUid) &&
+             isBoundedString(data.senderName, 1, 60) &&
+             data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 20 &&
+             data.senderUid in data.memberUids &&
+             data.messageType in ['TEXT', 'IMAGE', 'LOCATION', 'AUDIO'] &&
+             isBoundedString(data.text, 0, 2000) &&
+             isOptionalString(data, 'imageDataUrl', 120000) &&
+             isOptionalString(data, 'audioDataUrl', 180000) &&
+             (!('audioDurationMs' in data) || (data.audioDurationMs is int && data.audioDurationMs >= 0 && data.audioDurationMs <= 120000)) &&
+             (!('locationLat' in data) || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90)) &&
+             (!('locationLng' in data) || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180)) &&
+             isOptionalString(data, 'locationLabel', 160) &&
+             data.readByUids is list && data.readByUids.size() <= 20 &&
+             (data.readByUids.size() == 0 || data.readByUids[0] is string) &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidSavedRoute(data) {
+      return isValidId(data.ownerUid) &&
+             isBoundedString(data.name, 1, 80) &&
+             isBoundedString(data.originLabel, 1, 160) &&
+             isBoundedString(data.destinationLabel, 1, 160) &&
+             data.originLat is number && data.originLat >= -90 && data.originLat <= 90 &&
+             data.originLng is number && data.originLng >= -180 && data.originLng <= 180 &&
+             data.destLat is number && data.destLat >= -90 && data.destLat <= 90 &&
+             data.destLng is number && data.destLng >= -180 && data.destLng <= 180 &&
+             data.travelModeName in ['DRIVING', 'WALKING', 'CYCLING'] &&
+             data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 50000000 &&
+             data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 10000000 &&
+             isBoundedString(data.geometryJson, 2, 250000) &&
+             data.pinnedQuickAccess is bool &&
+             data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 1000000 &&
+             data.lastUsedAtMs is int && data.lastUsedAtMs >= 0 &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidSharedJourney(data) {
+      return isValidId(data.creatorUid) &&
+             isBoundedString(data.creatorName, 1, 60) &&
+             isBoundedString(data.title, 1, 100) &&
+             isBoundedString(data.originLabel, 1, 160) &&
+             isBoundedString(data.destinationLabel, 1, 160) &&
+             data.originLat is number && data.originLat >= -90 && data.originLat <= 90 &&
+             data.originLng is number && data.originLng >= -180 && data.originLng <= 180 &&
+             data.destLat is number && data.destLat >= -90 && data.destLat <= 90 &&
+             data.destLng is number && data.destLng >= -180 && data.destLng <= 180 &&
+             data.travelModeName in ['DRIVING', 'WALKING', 'CYCLING'] &&
+             data.invitedUids is list && data.invitedUids.size() >= 2 && data.invitedUids.size() <= 20 &&
+             data.creatorUid in data.invitedUids &&
+             data.acceptedUids is list && data.acceptedUids.size() >= 1 && data.acceptedUids.size() <= 20 &&
+             data.declinedUids is list && data.declinedUids.size() <= 20 &&
+             data.memberNames is map &&
+             data.status in ['PROPOSED', 'ACTIVE', 'COMPLETED', 'CANCELLED'] &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidCallSession(data) {
+      return isValidId(data.callerUid) &&
+             isValidId(data.receiverUid) &&
+             data.callerUid != data.receiverUid &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.callerUid in data.participantUids &&
+             data.receiverUid in data.participantUids &&
+             isBoundedString(data.callerName, 1, 60) &&
+             isOptionalString(data, 'callerPhoto', 80000) &&
+             isBoundedString(data.receiverName, 1, 60) &&
+             isOptionalString(data, 'receiverPhoto', 80000) &&
+             data.callType in ['VOICE', 'VIDEO'] &&
+             data.callStatus in ['RINGING', 'ACTIVE', 'ENDED', 'DECLINED', 'MISSED'] &&
+             isOptionalString(data, 'offerSdp', 40000) &&
+             isOptionalString(data, 'answerSdp', 40000) &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidIceCandidate(data) {
+      return data.participantUids is list && data.participantUids.size() == 2 &&
+             isValidId(data.senderUid) &&
+             data.senderUid in data.participantUids &&
+             isBoundedString(data.sdpMid, 0, 64) &&
+             data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 32 &&
+             isBoundedString(data.candidate, 1, 2048) &&
+             isServerTimestampPastOrNow(data.createdAt);
+    }
+
+    function isValidCallHistory(data) {
+      return isValidId(data.callId) &&
+             isValidId(data.callerUid) &&
+             isValidId(data.receiverUid) &&
+             data.callerUid != data.receiverUid &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.callerUid in data.participantUids &&
+             data.receiverUid in data.participantUids &&
+             isBoundedString(data.callerName, 1, 60) &&
+             isBoundedString(data.receiverName, 1, 60) &&
+             data.callType in ['VOICE', 'VIDEO'] &&
+             data.outcome in ['COMPLETED', 'DECLINED', 'MISSED', 'CANCELLED'] &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 864000 &&
+             data.hiddenByUids is list && data.hiddenByUids.size() <= 2 &&
+             (data.hiddenByUids.size() == 0 || data.hiddenByUids[0] is string) &&
+             isServerTimestampPastOrNow(data.createdAt) &&
+             isServerTimestampPastOrNow(data.updatedAt);
+    }
+
+    // --- 1. User Profiles (PII-free) & Owner-only Private PII ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() &&
+                     resource.data.discoverable == true &&
+                     request.query.limit <= 20;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'uid', 'tegaId', 'username', 'displayName', 'displayNameLower',
+                         'presenceState', 'shareLocationPrivacy', 'showOnlineStatus',
+                         'discoverable', 'lastActive', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'tegaId', 'username', 'displayName', 'displayNameLower',
+                         'photoUrl', 'statusMessage', 'presenceState', 'shareLocationPrivacy',
+                         'showOnlineStatus', 'discoverable', 'lastActive', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().tegaId == existing().tegaId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Edit profile & privacy settings
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'username', 'displayName', 'displayNameLower', 'photoUrl',
+                           'statusMessage', 'shareLocationPrivacy', 'showOnlineStatus',
+                           'discoverable', 'lastActive', 'updatedAt'
+                         ]) ||
+                         // Action: Update live presence heartbeat
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'presenceState', 'lastActive', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && request.auth.uid == userId && docId == 'info';
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         docId == 'info' &&
+                         incoming().uid == request.auth.uid &&
+                         incoming().keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+                         isValidUserPrivateInfo(incoming());
+
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         docId == 'info' &&
+                         isValidUserPrivateInfo(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if isSignedIn() && request.auth.uid == userId && docId == 'info';
+      }
+
+      match /savedRoutes/{routeId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(routeId) &&
+                         request.auth.uid == userId &&
+                         incoming().ownerUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'ownerUid', 'name', 'originLabel', 'destinationLabel',
+                           'originLat', 'originLng', 'destLat', 'destLng',
+                           'travelModeName', 'distanceMeters', 'durationSeconds',
+                           'geometryJson', 'pinnedQuickAccess', 'usageCount',
+                           'lastUsedAtMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'name', 'originLabel', 'destinationLabel',
+                           'originLat', 'originLng', 'destLat', 'destLng',
+                           'travelModeName', 'distanceMeters', 'durationSeconds',
+                           'geometryJson', 'pinnedQuickAccess', 'usageCount',
+                           'lastUsedAtMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedRoute(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(routeId) &&
+                         request.auth.uid == userId &&
+                         isValidSavedRoute(incoming()) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'pinnedQuickAccess', 'usageCount', 'lastUsedAtMs', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(routeId) && request.auth.uid == userId;
+      }
+    }
+
+    // --- 2. User Directory Lookup (Exact Tega ID & Username O(1) Lookups) ---
+    match /userDirectory/{lookupKey} {
+      allow get: if isSignedIn() && isValidId(lookupKey);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(lookupKey) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'uid', 'tegaId', 'displayName', 'lookupType', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'tegaId', 'displayName', 'photoUrl', 'lookupType', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserDirectoryEntry(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(lookupKey) &&
+                       existing().uid == request.auth.uid &&
+                       isValidUserDirectoryEntry(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().tegaId == existing().tegaId &&
+                       incoming().lookupType == existing().lookupType &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoUrl', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(lookupKey) && existing().uid == request.auth.uid;
+    }
+
+    // --- 3. Friend Requests ---
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll([
+                         'senderUid', 'receiverUid', 'participantUids', 'senderName',
+                         'senderTegaId', 'receiverName', 'receiverTegaId', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'senderUid', 'receiverUid', 'participantUids', 'senderName',
+                         'senderTegaId', 'senderPhotoUrl', 'receiverName', 'receiverTegaId',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidFriendRequest(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidFriendRequest(incoming()) &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().receiverUid == existing().receiverUid &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Receiver accepts or declines pending request
+                         (
+                           request.auth.uid == existing().receiverUid &&
+                           existing().status == 'PENDING' &&
+                           incoming().status in ['ACCEPTED', 'DECLINED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receiverName', 'updatedAt'])
+                         ) ||
+                         // Action: Sender cancels pending or re-sends declined/cancelled request
+                         (
+                           request.auth.uid == existing().senderUid &&
+                           (
+                             (existing().status == 'PENDING' && incoming().status == 'CANCELLED') ||
+                             (existing().status in ['DECLINED', 'CANCELLED', 'ACCEPTED'] && incoming().status == 'PENDING')
+                           ) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'senderName', 'senderPhotoUrl', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(requestId) &&
+                       request.auth.uid in existing().participantUids;
+    }
+
+    // --- 4. Friendships & Block Lists ---
+    match /friendships/{friendshipId} {
+      allow get: if isSignedIn() && isValidId(friendshipId) &&
+                    request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(friendshipId) &&
+                       request.auth.uid in incoming().memberUids &&
+                       (
+                         incoming().status == 'ACTIVE' ||
+                         (incoming().status == 'BLOCKED' && incoming().blockedByUid == request.auth.uid)
+                       ) &&
+                       incoming().keys().hasAll([
+                         'memberUids', 'userAUid', 'userBUid', 'userAName', 'userBName',
+                         'userATegaId', 'userBTegaId', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'memberUids', 'userAUid', 'userBUid', 'userAName', 'userBName',
+                         'userATegaId', 'userBTegaId', 'userAPhoto', 'userBPhoto',
+                         'status', 'blockedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidFriendship(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(friendshipId) &&
+                       request.auth.uid in existing().memberUids &&
+                       isValidFriendship(incoming()) &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().userAUid == existing().userAUid &&
+                       incoming().userBUid == existing().userBUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Block user (either member when ACTIVE)
+                         (
+                           existing().status == 'ACTIVE' &&
+                           incoming().status == 'BLOCKED' &&
+                           incoming().blockedByUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'blockedByUid', 'updatedAt'])
+                         ) ||
+                         // Action: Unblock / restore (only the blocker can unblock)
+                         (
+                           existing().status == 'BLOCKED' &&
+                           existing().blockedByUid == request.auth.uid &&
+                           incoming().status == 'ACTIVE' &&
+                           !('blockedByUid' in incoming()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'blockedByUid', 'updatedAt'])
+                         ) ||
+                         // Action: Sync member profile metadata
+                         (
+                           existing().status == 'ACTIVE' &&
+                           incoming().status == 'ACTIVE' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'userAName', 'userBName', 'userAPhoto', 'userBPhoto', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(friendshipId) &&
+                       request.auth.uid in existing().memberUids &&
+                       (existing().status == 'ACTIVE' || existing().blockedByUid == request.auth.uid);
+    }
+
+    // --- 5. Live Friend Location Sharing ---
+    match /locationShares/{ownerUid} {
+      allow get: if isSignedIn() && isValidId(ownerUid) && (
+        request.auth.uid == ownerUid ||
+        (
+          request.auth.uid in existing().permittedViewerUids &&
+          existing().activeSharing == true &&
+          existing().expiresAt > request.time
+        )
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid ||
+        request.auth.uid in resource.data.permittedViewerUids
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(ownerUid) &&
+                       request.auth.uid == ownerUid &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'ownerName', 'permittedViewerUids', 'activeSharing',
+                         'latitude', 'longitude', 'accuracyMeters', 'speedMps',
+                         'bearingDegrees', 'durationLabel', 'expiresAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerName', 'ownerPhotoUrl', 'permittedViewerUids', 'activeSharing',
+                         'latitude', 'longitude', 'accuracyMeters', 'speedMps',
+                         'bearingDegrees', 'durationLabel', 'sharedGroupId', 'sharedGroupName',
+                         'expiresAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLocationShare(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(ownerUid) &&
+                       request.auth.uid == ownerUid &&
+                       isValidLocationShare(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'ownerName', 'ownerPhotoUrl', 'permittedViewerUids', 'activeSharing',
+                         'latitude', 'longitude', 'accuracyMeters', 'speedMps',
+                         'bearingDegrees', 'durationLabel', 'sharedGroupId', 'sharedGroupName',
+                         'expiresAt', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(ownerUid) && request.auth.uid == ownerUid;
+    }
+
+    // --- 6. Conversations & Messages (Tega's Chat - 1:1 & Groups) ---
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) &&
+                    request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll([
+                         'memberUids', 'lastMessageText', 'lastMessageType', 'typingUids',
+                         'unreadUserA', 'unreadUserB', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'memberUids', 'groupChat', 'groupName', 'adminUid', 'memberNames', 'unreadCounts',
+                         'userAUid', 'userBUid', 'userAName', 'userBName',
+                         'userAPhoto', 'userBPhoto', 'lastMessageText', 'lastMessageType',
+                         'lastSenderUid', 'typingUids', 'unreadUserA', 'unreadUserB',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidConversation(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       request.auth.uid in existing().memberUids &&
+                       isValidConversation(incoming()) &&
+                       incoming().memberUids == existing().memberUids &&
+                       ((('groupChat' in existing()) && existing().groupChat == true) ||
+                        (incoming().userAUid == existing().userAUid && incoming().userBUid == existing().userBUid)) &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Send message / update metadata & unread counter
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'lastMessageText', 'lastMessageType', 'lastSenderUid',
+                           'unreadUserA', 'unreadUserB', 'unreadCounts', 'typingUids', 'updatedAt',
+                           'userAName', 'userBName', 'userAPhoto', 'userBPhoto', 'groupName', 'memberNames'
+                         ]) ||
+                         // Action: Typing indicator / mark read
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'typingUids', 'unreadUserA', 'unreadUserB', 'unreadCounts', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isSignedIn() && isValidId(conversationId) &&
+                       request.auth.uid in existing().memberUids;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && isValidId(conversationId) &&
+                       request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(messageId) &&
+                         incoming().senderUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                         get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids == incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'senderUid', 'senderName', 'memberUids', 'messageType',
+                           'text', 'readByUids', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'senderUid', 'senderName', 'memberUids', 'messageType',
+                           'text', 'imageDataUrl', 'audioDataUrl', 'audioDurationMs',
+                           'locationLat', 'locationLng', 'locationLabel', 'readByUids',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidChatMessage(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(messageId) &&
+                         request.auth.uid in existing().memberUids &&
+                         isValidChatMessage(incoming()) &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().messageType == existing().messageType &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(messageId) &&
+                         request.auth.uid == existing().senderUid &&
+                         request.auth.uid in existing().memberUids;
+      }
+    }
+
+    // --- 6b. Shared Journeys (Unanimous Agreement Required Before Active) ---
+    match /sharedJourneys/{journeyId} {
+      allow get: if isSignedIn() && isValidId(journeyId) &&
+                    request.auth.uid in existing().invitedUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.invitedUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(journeyId) &&
+                       incoming().creatorUid == request.auth.uid &&
+                       incoming().status == 'PROPOSED' &&
+                       incoming().acceptedUids.size() == 1 &&
+                       incoming().acceptedUids[0] == request.auth.uid &&
+                       incoming().declinedUids.size() == 0 &&
+                       incoming().keys().hasAll([
+                         'creatorUid', 'creatorName', 'title', 'originLabel', 'destinationLabel',
+                         'originLat', 'originLng', 'destLat', 'destLng', 'travelModeName',
+                         'invitedUids', 'acceptedUids', 'declinedUids', 'memberNames', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'creatorUid', 'creatorName', 'title', 'originLabel', 'destinationLabel',
+                         'originLat', 'originLng', 'destLat', 'destLng', 'travelModeName',
+                         'invitedUids', 'acceptedUids', 'declinedUids', 'memberNames', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSharedJourney(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(journeyId) &&
+                       request.auth.uid in existing().invitedUids &&
+                       isValidSharedJourney(incoming()) &&
+                       incoming().creatorUid == existing().creatorUid &&
+                       incoming().invitedUids == existing().invitedUids &&
+                       incoming().originLabel == existing().originLabel &&
+                       incoming().destinationLabel == existing().destinationLabel &&
+                       incoming().originLat == existing().originLat &&
+                       incoming().originLng == existing().originLng &&
+                       incoming().destLat == existing().destLat &&
+                       incoming().destLng == existing().destLng &&
+                       incoming().travelModeName == existing().travelModeName &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Participant agrees to join; activates ONLY when everyone agreed
+                         (
+                           existing().status == 'PROPOSED' &&
+                           request.auth.uid in incoming().acceptedUids &&
+                           !(request.auth.uid in incoming().declinedUids) &&
+                           incoming().acceptedUids.hasAll(existing().acceptedUids) &&
+                           incoming().acceptedUids.size() <= existing().invitedUids.size() &&
+                           incoming().status == (
+                             incoming().acceptedUids.size() == existing().invitedUids.size() &&
+                             incoming().declinedUids.size() == 0
+                               ? 'ACTIVE'
+                               : 'PROPOSED'
+                           ) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'acceptedUids', 'declinedUids', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action: Participant declines or creator cancels
+                         (
+                           existing().status in ['PROPOSED', 'ACTIVE'] &&
+                           incoming().status == 'CANCELLED' &&
+                           (
+                             request.auth.uid in incoming().declinedUids ||
+                             request.auth.uid == existing().creatorUid
+                           ) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'declinedUids', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action: Accepted member marks active journey completed
+                         (
+                           existing().status == 'ACTIVE' &&
+                           request.auth.uid in existing().acceptedUids &&
+                           incoming().status == 'COMPLETED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(journeyId) &&
+                       request.auth.uid == existing().creatorUid;
+    }
+
+    // --- 7. WebRTC Calls & ICE Candidates ---
+    match /calls/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) &&
+                    request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(callId) &&
+                       incoming().callerUid == request.auth.uid &&
+                       incoming().callStatus == 'RINGING' &&
+                       incoming().keys().hasAll([
+                         'callerUid', 'receiverUid', 'participantUids', 'callerName',
+                         'receiverName', 'callType', 'callStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'callerUid', 'receiverUid', 'participantUids', 'callerName',
+                         'callerPhoto', 'receiverName', 'receiverPhoto', 'callType',
+                         'callStatus', 'offerSdp', 'answerSdp', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCallSession(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(callId) &&
+                       request.auth.uid in existing().participantUids &&
+                       !(existing().callStatus in ['ENDED', 'DECLINED', 'MISSED']) &&
+                       isValidCallSession(incoming()) &&
+                       incoming().callerUid == existing().callerUid &&
+                       incoming().receiverUid == existing().receiverUid &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().callType == existing().callType &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'callStatus', 'offerSdp', 'answerSdp', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(callId) &&
+                       request.auth.uid in existing().participantUids;
+
+      match /candidates/{candId} {
+        allow get: if isSignedIn() && isValidId(callId) && isValidId(candId) &&
+                      request.auth.uid in existing().participantUids;
+        allow list: if isSignedIn() && isValidId(callId) &&
+                       request.auth.uid in resource.data.participantUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(callId) &&
+                         isValidId(candId) &&
+                         incoming().senderUid == request.auth.uid &&
+                         request.auth.uid in incoming().participantUids &&
+                         exists(/databases/$(database)/documents/calls/$(callId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantUids &&
+                         incoming().keys().hasAll([
+                           'participantUids', 'senderUid', 'sdpMid', 'sdpMLineIndex',
+                           'candidate', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'participantUids', 'senderUid', 'sdpMid', 'sdpMLineIndex',
+                           'candidate', 'createdAt'
+                         ]) &&
+                         isValidIceCandidate(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(callId) && isValidId(candId) &&
+                         request.auth.uid in existing().participantUids;
+      }
+    }
+
+    // --- 8. Call History ---
+    match /callHistory/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) &&
+                    request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(historyId) &&
+                       request.auth.uid in incoming().participantUids &&
+                       incoming().keys().hasAll([
+                         'callId', 'callerUid', 'receiverUid', 'participantUids',
+                         'callerName', 'receiverName', 'callType', 'outcome',
+                         'durationSeconds', 'hiddenByUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'callId', 'callerUid', 'receiverUid', 'participantUids',
+                         'callerName', 'receiverName', 'callType', 'outcome',
+                         'durationSeconds', 'hiddenByUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCallHistory(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(historyId) &&
+                       request.auth.uid in existing().participantUids &&
+                       isValidCallHistory(incoming()) &&
+                       incoming().callId == existing().callId &&
+                       incoming().callerUid == existing().callerUid &&
+                       incoming().receiverUid == existing().receiverUid &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['hiddenByUids', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(historyId) &&
+                       request.auth.uid in existing().participantUids;
+    }
+  }
+}

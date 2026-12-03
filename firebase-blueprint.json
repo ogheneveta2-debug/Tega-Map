@@ -1,0 +1,452 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public Tega's Connect user profile and presence state without PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "tegaId": { "type": "string", "description": "Unique public Tega's Map ID (e.g., TM-8K4P2X)" },
+        "username": { "type": "string", "description": "Lowercase searchable username handle" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "displayNameLower": { "type": "string", "description": "Lowercase display name for prefix search" },
+        "photoUrl": { "type": "string", "description": "Profile photo HTTPS URL or bounded compressed data URI" },
+        "statusMessage": { "type": "string", "description": "Personal status message" },
+        "presenceState": { "type": "string", "enum": ["ONLINE", "OFFLINE", "BUSY_CALL", "SHARING_LOCATION"] },
+        "shareLocationPrivacy": { "type": "string", "enum": ["FRIENDS_SELECTED", "ALL_FRIENDS", "NONE"] },
+        "showOnlineStatus": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "lastActive": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "uid",
+        "tegaId",
+        "username",
+        "displayName",
+        "displayNameLower",
+        "presenceState",
+        "shareLocationPrivacy",
+        "showOnlineStatus",
+        "discoverable",
+        "lastActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly owner-only PII document holding account email",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Direct O(1) lookup record for Tega's Map ID or username search",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "tegaId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "lookupType": { "type": "string", "enum": ["TEGA_ID", "USERNAME"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tegaId", "displayName", "lookupType", "createdAt", "updatedAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend invitation between two users",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "senderName": { "type": "string" },
+        "senderTegaId": { "type": "string" },
+        "senderPhotoUrl": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "receiverTegaId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderUid",
+        "receiverUid",
+        "participantUids",
+        "senderName",
+        "senderTegaId",
+        "receiverName",
+        "receiverTegaId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Approved friendship or block relationship between two users",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array" },
+        "userAUid": { "type": "string" },
+        "userBUid": { "type": "string" },
+        "userAName": { "type": "string" },
+        "userBName": { "type": "string" },
+        "userATegaId": { "type": "string" },
+        "userBTegaId": { "type": "string" },
+        "userAPhoto": { "type": "string" },
+        "userBPhoto": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "BLOCKED"] },
+        "blockedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "memberUids",
+        "userAUid",
+        "userBUid",
+        "userAName",
+        "userBName",
+        "userATegaId",
+        "userBTegaId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveLocationShare": {
+      "title": "LiveLocationShare",
+      "description": "Time-limited voluntary live location sharing feed per user (1:1 or group)",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerPhotoUrl": { "type": "string" },
+        "permittedViewerUids": { "type": "array" },
+        "activeSharing": { "type": "boolean" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "speedMps": { "type": "number" },
+        "bearingDegrees": { "type": "number" },
+        "durationLabel": { "type": "string" },
+        "sharedGroupId": { "type": "string" },
+        "sharedGroupName": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "permittedViewerUids",
+        "activeSharing",
+        "latitude",
+        "longitude",
+        "accuracyMeters",
+        "speedMps",
+        "bearingDegrees",
+        "durationLabel",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "1:1 direct or group messaging thread metadata in Tega's Chat",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array" },
+        "groupChat": { "type": "boolean" },
+        "groupName": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "memberNames": { "type": "object" },
+        "unreadCounts": { "type": "object" },
+        "userAUid": { "type": "string" },
+        "userBUid": { "type": "string" },
+        "userAName": { "type": "string" },
+        "userBName": { "type": "string" },
+        "userAPhoto": { "type": "string" },
+        "userBPhoto": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageType": { "type": "string", "enum": ["TEXT", "IMAGE", "LOCATION", "AUDIO", "CALL"] },
+        "lastSenderUid": { "type": "string" },
+        "typingUids": { "type": "array" },
+        "unreadUserA": { "type": "integer" },
+        "unreadUserB": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "memberUids",
+        "lastMessageText",
+        "lastMessageType",
+        "typingUids",
+        "unreadUserA",
+        "unreadUserB",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a Tega's Chat conversation supporting text, images, static locations, and voice notes",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "messageType": { "type": "string", "enum": ["TEXT", "IMAGE", "LOCATION", "AUDIO"] },
+        "text": { "type": "string" },
+        "imageDataUrl": { "type": "string" },
+        "audioDataUrl": { "type": "string" },
+        "audioDurationMs": { "type": "integer" },
+        "locationLat": { "type": "number" },
+        "locationLng": { "type": "number" },
+        "locationLabel": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderUid",
+        "senderName",
+        "memberUids",
+        "messageType",
+        "text",
+        "readByUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedRoute": {
+      "title": "SavedRoute",
+      "description": "Frequently used user route synced from Room to Firestore when signed into Google",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "originLabel": { "type": "string" },
+        "destinationLabel": { "type": "string" },
+        "originLat": { "type": "number" },
+        "originLng": { "type": "number" },
+        "destLat": { "type": "number" },
+        "destLng": { "type": "number" },
+        "travelModeName": { "type": "string", "enum": ["DRIVING", "WALKING", "CYCLING"] },
+        "distanceMeters": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "geometryJson": { "type": "string" },
+        "pinnedQuickAccess": { "type": "boolean" },
+        "usageCount": { "type": "integer" },
+        "lastUsedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "name",
+        "originLabel",
+        "destinationLabel",
+        "originLat",
+        "originLng",
+        "destLat",
+        "destLng",
+        "travelModeName",
+        "distanceMeters",
+        "durationSeconds",
+        "geometryJson",
+        "pinnedQuickAccess",
+        "usageCount",
+        "lastUsedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedJourney": {
+      "title": "SharedJourney",
+      "description": "Shared journey coordination between friends that activates once every participant agrees",
+      "type": "object",
+      "properties": {
+        "creatorUid": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "title": { "type": "string" },
+        "originLabel": { "type": "string" },
+        "destinationLabel": { "type": "string" },
+        "originLat": { "type": "number" },
+        "originLng": { "type": "number" },
+        "destLat": { "type": "number" },
+        "destLng": { "type": "number" },
+        "travelModeName": { "type": "string", "enum": ["DRIVING", "WALKING", "CYCLING"] },
+        "invitedUids": { "type": "array" },
+        "acceptedUids": { "type": "array" },
+        "declinedUids": { "type": "array" },
+        "memberNames": { "type": "object" },
+        "status": { "type": "string", "enum": ["PROPOSED", "ACTIVE", "COMPLETED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "creatorUid",
+        "creatorName",
+        "title",
+        "originLabel",
+        "destinationLabel",
+        "originLat",
+        "originLng",
+        "destLat",
+        "destLng",
+        "travelModeName",
+        "invitedUids",
+        "acceptedUids",
+        "declinedUids",
+        "memberNames",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "WebRTC voice or video call signaling session",
+      "type": "object",
+      "properties": {
+        "callerUid": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "callerName": { "type": "string" },
+        "callerPhoto": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "receiverPhoto": { "type": "string" },
+        "callType": { "type": "string", "enum": ["VOICE", "VIDEO"] },
+        "callStatus": { "type": "string", "enum": ["RINGING", "ACTIVE", "ENDED", "DECLINED", "MISSED"] },
+        "offerSdp": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "callerUid",
+        "receiverUid",
+        "participantUids",
+        "callerName",
+        "receiverName",
+        "callType",
+        "callStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IceCandidateRecord": {
+      "title": "IceCandidateRecord",
+      "description": "WebRTC ICE candidate exchanged between call participants",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array" },
+        "senderUid": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantUids", "senderUid", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    },
+    "CallHistoryEntry": {
+      "title": "CallHistoryEntry",
+      "description": "Persistent history log entry for voice and video calls",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string" },
+        "callerUid": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "callerName": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "callType": { "type": "string", "enum": ["VOICE", "VIDEO"] },
+        "outcome": { "type": "string", "enum": ["COMPLETED", "DECLINED", "MISSED", "CANCELLED"] },
+        "durationSeconds": { "type": "integer" },
+        "hiddenByUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "callId",
+        "callerUid",
+        "receiverUid",
+        "participantUids",
+        "callerName",
+        "receiverName",
+        "callType",
+        "outcome",
+        "durationSeconds",
+        "hiddenByUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public user profiles and presence status"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only PII document (email)"
+    },
+    "/users/{userId}/savedRoutes/{routeId}": {
+      "schema": { "$ref": "#/entities/SavedRoute" },
+      "description": "Owner-only saved frequently used routes synced from Room"
+    },
+    "/userDirectory/{lookupKey}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Direct O(1) lookup index for Tega's Map ID and username"
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Pending and resolved friend requests"
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Approved friendships and block lists"
+    },
+    "/locationShares/{ownerUid}": {
+      "schema": { "$ref": "#/entities/LiveLocationShare" },
+      "description": "Time-limited voluntary live location sharing stream per user"
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "1:1 and group messaging conversations"
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a conversation"
+    },
+    "/sharedJourneys/{journeyId}": {
+      "schema": { "$ref": "#/entities/SharedJourney" },
+      "description": "Friend group shared journeys requiring unanimous participant agreement"
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "WebRTC signaling documents for voice and video calls"
+    },
+    "/calls/{callId}/candidates/{candId}": {
+      "schema": { "$ref": "#/entities/IceCandidateRecord" },
+      "description": "WebRTC ICE candidates for a call session"
+    },
+    "/callHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/CallHistoryEntry" },
+      "description": "Persistent call history logs for participants"
+    }
+  }
+}
